@@ -2,12 +2,37 @@ import * as fs from 'fs';
 import * as pathModule from 'path';
 import * as os from 'os';
 import * as crypto from 'crypto';
+import * as ts from 'typescript';
 import { Logger } from '../core/Logger';
 import { AssetPatcher } from '../utils/AssetPatcher';
 import { CommandQueue } from '../core/CommandQueue';
 import { McpWrappers } from '../core/McpWrappers';
 import { FeatureRegistry } from '../features/FeatureRegistry';
 declare const Editor: any;
+
+/**
+ * 将项目资源路径统一转换为 Cocos AssetDB URL。
+ * 支持 db://assets/...、assets/... 以及项目 assets 目录内的绝对路径。
+ */
+function normalizeAssetDbUrl(assetPath: string) {
+	if (!assetPath || typeof assetPath !== "string") return assetPath;
+
+	const normalizedPath = assetPath.trim().replace(/\\/g, "/");
+	if (normalizedPath.startsWith("db://")) return normalizedPath;
+	if (normalizedPath === "assets" || normalizedPath.startsWith("assets/")) {
+		return `db://${normalizedPath}`;
+	}
+
+	if (pathModule.isAbsolute(assetPath)) {
+		const assetsRoot = pathModule.resolve(Editor.Project.path, "assets");
+		const relativePath = pathModule.relative(assetsRoot, pathModule.resolve(assetPath));
+		if (relativePath && !relativePath.startsWith("..") && !pathModule.isAbsolute(relativePath)) {
+			return `db://assets/${relativePath.split(pathModule.sep).join("/")}`;
+		}
+	}
+
+	return normalizedPath;
+}
 
 function getNewSceneTemplate() { return `[
   {
@@ -1654,9 +1679,10 @@ CCProgram fs %{
 
   static applyTextEdits(args, callback) {
 		const { filePath, edits } = args;
+		const assetUrl = normalizeAssetDbUrl(filePath);
 
 		// 1. 获取文件系统路径
-		const fspath = Editor.assetdb.urlToFspath(filePath);
+		const fspath = Editor.assetdb.urlToFspath(assetUrl);
 		if (!fspath) {
 			return callback(`找不到文件或 URL 无效: ${filePath}`);
 		}
@@ -1700,7 +1726,7 @@ CCProgram fs %{
 			fs.writeFileSync(fspath, updatedContent, "utf-8");
 
 			// 5. 通知编辑器资源变化 (重要)
-			Editor.assetdb.refresh(filePath, (err) => {
+			Editor.assetdb.refresh(assetUrl, (err) => {
 				if (err) // addLog("warn", `刷新失败 ${filePath}: ${err}`);
 				callback(null, `文本编辑已应用: ${filePath}`);
 			});
@@ -1810,9 +1836,10 @@ CCProgram fs %{
 
   static validateScript(args, callback) {
 		const { filePath } = args;
+		const assetUrl = normalizeAssetDbUrl(filePath);
 
 		// 1. 获取文件系统路径
-		const fspath = Editor.assetdb.urlToFspath(filePath);
+		const fspath = Editor.assetdb.urlToFspath(assetUrl);
 		if (!fspath) {
 			return callback(`找不到文件或 URL 无效: ${filePath}`);
 		}
@@ -1831,43 +1858,27 @@ CCProgram fs %{
 				return callback(null, { valid: false, message: "脚本内容为空" });
 			}
 
-			// 对于 JavaScript 脚本，使用 Function 构造器进行语法验证
-			if (filePath.endsWith(".js")) {
-				const wrapper = `(function() { ${content} })`;
-				try {
-					new Function(wrapper);
-					callback(null, { valid: true, message: "JavaScript 语法验证通过" });
-				} catch (syntaxErr) {
-					return callback(null, { valid: false, message: syntaxErr.message });
-				}
+			const extension = pathModule.extname(fspath).toLowerCase();
+			if (extension !== ".js" && extension !== ".ts") {
+				return callback(null, { valid: false, message: `不支持验证的脚本类型: ${extension || "无扩展名"}` });
 			}
-			// 对于 TypeScript，由于没有内置 TS 编译器，我们进行基础的"防呆"检查
-			// 并明确告知用户无法进行完整编译验证
-			else if (filePath.endsWith(".ts")) {
-				// 简单的正则表达式检查：是否有非法字符或明显错误结构 (示例)
-				// 这里暂时只做简单的括号匹配检查或直接通过，但给出一个 Warning
 
-				// 检查是否有 class 定义 (简单的启发式检查)
-				if (
-					!content.includes("class ") &&
-					!content.includes("interface ") &&
-					!content.includes("enum ") &&
-					!content.includes("export ")
-				) {
-					return callback(null, {
-						valid: true,
-						message:
-							"警告: TypeScript 文件似乎缺少标准定义 (class/interface/export)，但由于缺少编译器，已跳过基础语法检查。",
-					});
-				}
-
-				callback(null, {
-					valid: true,
-					message: "TypeScript 基础检查通过。(完整编译验证需要通过编辑器构建流程)",
+			const scriptKind = extension === ".ts" ? ts.ScriptKind.TS : ts.ScriptKind.JS;
+			const sourceFile = ts.createSourceFile(fspath, content, ts.ScriptTarget.ES2018, true, scriptKind);
+			const diagnostics = (sourceFile as any).parseDiagnostics || [];
+			if (diagnostics.length > 0) {
+				const messages = diagnostics.map((diagnostic) => {
+					const position = sourceFile.getLineAndCharacterOfPosition(diagnostic.start || 0);
+					const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, " ");
+					return `${position.line + 1}:${position.character + 1} ${message}`;
 				});
-			} else {
-				callback(null, { valid: true, message: "未知的脚本类型，跳过验证。" });
+				return callback(null, { valid: false, message: messages.join("\n"), diagnostics: messages });
 			}
+
+			return callback(null, {
+				valid: true,
+				message: `${extension === ".ts" ? "TypeScript" : "JavaScript"} 语法验证通过`,
+			});
 		} catch (err) {
 			callback(null, { valid: false, message: `读取错误: ${err.message}` });
 		}

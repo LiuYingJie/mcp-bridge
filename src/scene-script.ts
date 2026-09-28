@@ -444,15 +444,18 @@ export = {
     },
 
     "get-node-detail": function (event, args) {
-        const { nodeId } = args || {};
-        if (!nodeId) {
-            if (event.reply) event.reply(new Error("nodeId 是必填项"));
+        const { nodeId, nodePath } = args || {};
+        if (!nodeId && !nodePath) {
+            if (event.reply) event.reply(new Error("nodeId 与 nodePath 至少需要提供一个"));
             return;
         }
 
-        const node = findNode(nodeId);
+        const node = findNode(nodeId) || findNodeByPath(nodePath);
         if (!node) {
-            if (event.reply) event.reply(new Error(`找不到节点: ${nodeId}`));
+            const target = nodePath ? `${nodeId || "无 UUID"}（路径: ${nodePath}）` : nodeId;
+            if (event.reply) {
+                event.reply(new Error(`找不到节点: ${target}。节点 UUID 可能已失效，请重新获取节点层级或提供 nodePath`));
+            }
             return;
         }
 

@@ -70,14 +70,15 @@ export const getToolsList = () => {
 		},
 		{
 			name: "get_node_detail",
-			description: `获取单个节点的详细信息。返回节点路径、父节点、基础布局信息、全部组件及其可序列化参数。若提供 path，会先自动打开该 prefab。`,
+			description: `获取单个节点的详细信息。返回节点路径、父节点、基础布局信息、全部组件及其可序列化参数。若提供 path，会先自动打开该 prefab。节点 UUID 在场景或 prefab 重载后可能失效，建议同时提供稳定的 nodePath 作为回退。`,
 			inputSchema: {
 				type: "object",
 				properties: {
 					path: { type: "string", description: "可选。prefab 路径，如 db://assets/prefabs/Test.prefab" },
-					nodeId: { type: "string", description: "节点 UUID" },
+					nodeId: { type: "string", description: "可选。节点 UUID" },
+					nodePath: { type: "string", description: "可选。节点层级路径；nodeId 失效时用于重新定位节点" },
 				},
-				required: ["nodeId"],
+				anyOf: [{ required: ["nodeId"] }, { required: ["nodePath"] }],
 			},
 		},
 		{
@@ -581,11 +582,11 @@ export const getToolsList = () => {
 		},
 		{
 			name: "validate_script",
-			description: `验证脚本`,
+			description: `验证 JavaScript/TypeScript 脚本语法。支持 Cocos 项目常用的装饰器与 ES Module 语法；不做类型和运行时检查。`,
 			inputSchema: {
 				type: "object",
 				properties: {
-					filePath: { type: "string", description: "脚本路径" },
+					filePath: { type: "string", description: "脚本路径，支持 db://assets/...、assets/... 或项目 assets 内绝对路径" },
 				},
 				required: ["filePath"],
 			},
