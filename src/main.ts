@@ -310,7 +310,9 @@ export = {
 					}
 					
 					const targetPlatform = args.platform || 'web-mobile';
-					const destPath = require('path').join(Editor.Project.path, 'build', targetPlatform);
+					// 小游戏平台 platform 为 mini-game，实际平台（如 bytedance）由 actualPlatform 区分
+					const actualPlatform = args.actualPlatform || targetPlatform;
+					const destPath = require('path').join(Editor.Project.path, 'build', actualPlatform);
 
 					// 抓取被剔除的模块，参照官方 adapter 防御
 					let excludedModules = options.excludedModules || [];
@@ -323,7 +325,7 @@ export = {
 
 					let buildOptions = Object.assign({}, options, {
 						platform: targetPlatform,
-						actualPlatform: targetPlatform,
+						actualPlatform: actualPlatform,
 						debug: !!args.debug,
 						dest: destPath,
 						scenes: scenes,
@@ -336,6 +338,11 @@ export = {
 					
 					Editor.Ipc.sendToMain('builder:start-task', 'build', buildOptions, (err2, result) => {
 						Editor.log(`[mcp-bridge] 构建任务完毕回调 err=${err2}`);
+						if (err2) {
+							Logger.error(`[build_project] 构建失败: ${err2 && err2.stack ? err2.stack : err2}`);
+						} else {
+							Logger.success(`[build_project] 构建完成: ${destPath}`);
+						}
 					});
 					
 					if (event.reply) event.reply(null, { status: "building", platform: targetPlatform, dest: destPath });

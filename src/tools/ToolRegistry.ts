@@ -743,7 +743,8 @@ export const getToolsList = () => {
 			inputSchema: {
 				type: "object",
 				properties: {
-					platform: { type: "string", description: "构建平台，如 web-mobile" },
+					platform: { type: "string", description: "构建平台，如 web-mobile；小游戏填 mini-game" },
+					actualPlatform: { type: "string", description: "实际平台，小游戏必填，如 bytedance / wechatgame；不填则等于 platform" },
 					debug: { type: "boolean", description: "是否构建调试版" },
 				},
 				required: ["platform"],
