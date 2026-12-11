@@ -3,6 +3,7 @@ import * as fs from "fs";
 import * as path from "path";
 import * as ExcelJS from "exceljs";
 import type { FeatureToolDefinition } from "../FeatureRegistry";
+import { preserveLastColumnValidations } from "./ExcelValidationCompatibility";
 
 const CONFIG_LAYOUT = { headerRow: 2, dataStartRow: 5, metaEndRow: 4 };
 const PLAIN_LAYOUT = { headerRow: 1, dataStartRow: 2, metaEndRow: 1 };
@@ -80,15 +81,32 @@ function getColumnIndex(column: any, headers: string[]): number {
 /** 读取工作簿并确保异步操作结束后释放引用。 */
 async function loadWorkbook(filePath: string): Promise<ExcelJS.Workbook> {
 	const workbook = new ExcelJS.Workbook();
-	await workbook.xlsx.readFile(filePath);
+	// 先读入内存，明确结束文件读取后再解析和写回。
+	await workbook.xlsx.load(fs.readFileSync(filePath) as any);
 	return workbook;
 }
 
-/** 对工作簿执行写入，并以同一路径原子替换，降低意外中断时损坏源文件的风险。 */
+/** 完整序列化后优先原子替换；Windows拒绝替换身份时先备份，再覆盖已验证内容。 */
 async function writeWorkbook(workbook: ExcelJS.Workbook, filePath: string) {
-	const tempPath = `${filePath}.mcp-writing`;
-	await workbook.xlsx.writeFile(tempPath);
-	fs.renameSync(tempPath, filePath);
+	preserveLastColumnValidations(workbook);
+	// 先在内存完成序列化，失败时不留下未关闭的零字节文件流；临时路径也不与旧请求共享。
+	const data = await workbook.xlsx.writeBuffer();
+	const tempPath = `${filePath}.mcp-writing-${process.pid}-${Date.now()}`;
+	try {
+		fs.writeFileSync(tempPath, Buffer.from(data));
+		try {
+			fs.renameSync(tempPath, filePath);
+		} catch (error: any) {
+			if (error.code !== "EPERM" && error.code !== "EACCES") throw error;
+			// Windows可能允许覆盖内容但拒绝替换文件身份。先备份再写完整已序列化内容。
+			const backupDir = path.join(path.dirname(filePath), ".mcp_backups");
+			fs.mkdirSync(backupDir, { recursive: true });
+			fs.copyFileSync(filePath, path.join(backupDir, `${path.basename(filePath)}.before-write-${process.pid}-${Date.now()}.xlsx`));
+			fs.copyFileSync(tempPath, filePath);
+		}
+	} finally {
+		if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+	}
 }
 
 /** 读取任意 Excel 区域。 */

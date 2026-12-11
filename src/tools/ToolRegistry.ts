@@ -201,11 +201,12 @@ export const getToolsList = () => {
 		},
 		{
 			name: "update_node_transform",
-			description: `${globalPrecautions} 修改节点的坐标、缩放、颜色或显隐状态。执行前必须调用 get_scene_hierarchy 确保 node ID 有效。`,
+			description: `${globalPrecautions} 修改节点的父级、坐标、缩放、颜色或显隐状态。执行前必须调用 get_scene_hierarchy 确保节点及目标父级 UUID 有效。`,
 			inputSchema: {
 				type: "object",
 				properties: {
 					id: { type: "string", description: "节点 UUID" },
+					parentId: { type: "string", description: "目标父节点 UUID。换父级时沿用原局部坐标，可同时传入新父级下的 x、y。" },
 					active: { type: "boolean", description: "节点的激活状态 (显隐)" },
 					x: { type: "number" },
 					y: { type: "number" },

@@ -851,11 +851,19 @@ export = {
      * @param {Object} args 参数 (id, x, y, rotation, scaleX, scaleY, anchorX, anchorY, color, opacity, skewX, skewY, width, height)
      */
     "update-node-transform": function (event, args) {
-        const { id, x, y, scaleX, scaleY, color } = args;
+        const { id, parentId, x, y, scaleX, scaleY, color } = args;
 
-        let node = findNode(id);
+        const node = findNode(id);
 
         if (node) {
+            if (parentId !== undefined) {
+                const parent = findNode(parentId);
+                if (!(node instanceof cc.Node) || !(parent instanceof cc.Node) || parent === node || parent.isChildOf(node)) {
+                    if (event.reply) event.reply(new Error("目标父级无效或会产生循环层级"));
+                    return;
+                }
+                node.parent = parent;
+            }
             // 直接赋值，确保同步生效
             if (x !== undefined) {
                 node.x = Number(x);

@@ -84,6 +84,7 @@ export class McpRouter {
 				CommandQueue.enqueue((done) => {
 					ToolDispatcher.handleMcpCall(name, args, (err: any, result: any) => {
 						const response = {
+							isError: !!err,
 							content: [
 								{
 									type: "text",
