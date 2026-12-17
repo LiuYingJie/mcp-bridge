@@ -8,7 +8,9 @@ import * as http from "http";
 import * as path from "path";
 import {createInterface} from "readline";
 import {compactTools, discover} from "./tools/Discovery";
-const compact = process.argv.includes("--compact") || process.env.MCP_BRIDGE_COMPACT === "1";
+const compact = !process.argv.includes("--full") &&
+    (process.argv.includes("--compact") || process.env.MCP_BRIDGE_COMPACT !== "0");
+const version = require("../package.json").version;
 
 /**
  * 发送调试日志到标准的错误输出流水
@@ -32,7 +34,7 @@ function resolveCocosPort(): number {
         return fromEnv;
     }
 
-    const fromArg = parseInt(process.argv[2] || "", 10);
+    const fromArg = Number(process.argv.slice(2).find(arg => /^\d+$/.test(arg)));
     if (!isNaN(fromArg) && fromArg > 0) {
         debugLog(`使用命令行端口参数=${fromArg}`);
         return fromArg;
@@ -98,7 +100,7 @@ function handleRequest(req: any) {
             result: {
                 protocolVersion: "2024-11-05",
                 capabilities: { tools: {} },
-                serverInfo: { name: "cocos-bridge", version: "1.0.0" },
+                serverInfo: { name: "cocos-bridge", version },
             },
         });
         return;
@@ -114,10 +116,13 @@ function handleRequest(req: any) {
     // 执行具体工具
     if (method === "tools/call") {
         if (!params || typeof params.name !== "string") return sendError(id, -32602, "缺少工具名");
+        const validArgs = (a:any) => a === undefined || (!!a && typeof a === "object" && !Array.isArray(a));
+        if (!validArgs(params.arguments)) return sendError(id, -32602, "arguments 必须为对象");
         if (compact) {
             const args = params.arguments || {};
             if (params.name === "creator_discover") return forwardToCocos("/list-tools", null, id, "GET", args);
-            if (params.name !== "creator_call" || typeof args.tool !== "string") return sendError(id, -32602, "请指定 creator_call 的 tool");
+            if (params.name !== "creator_call" || typeof args.tool !== "string" || !args.tool.trim() || !validArgs(args.arguments))
+                return sendError(id, -32602, "请指定 creator_call 的 tool 和对象类型的 arguments");
             return forwardToCocos("/call-tool", {name:args.tool, arguments:args.arguments || {}}, id, "POST");
         }
         forwardToCocos(
@@ -171,6 +176,11 @@ function forwardToCocos(path: string, payload: any, id: string | number | undefi
                     debugLog(`致命错误: Cocos 未返回工具列表。接收内容: ${resData}`);
                     sendError(id, -32603, "Cocos 响应无效：缺少 tools 数组");
                 } else {
+                    if (!cocosRes.isError && (payload?.name === "runtime_screenshot" ||
+                        (payload?.name === "call_local_feature" && payload.arguments?.tool === "runtime_screenshot"))) {
+                        const image = JSON.parse(cocosRes.content[0].text);
+                        if (image.mimeType === "image/png" && image.data) cocosRes.content = [{type:"image", ...image}];
+                    }
                     sendToAI({ jsonrpc: "2.0", id, result: query ? discover(cocosRes.tools, query) : cocosRes });
                 }
             } catch (e) {

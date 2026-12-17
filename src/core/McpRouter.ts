@@ -15,6 +15,28 @@ function usesPreview(name, args): boolean {
 		args.operations.some(op => usesPreview(op?.tool, op?.params));
 }
 
+// 预览请求由 RuntimeFeature 单独限流。混合批次按原顺序逐条调度。
+function dispatch(name, args, callback) {
+	if (usesPreview(name, args)) {
+		if (name !== "batch_execute") return ToolDispatcher.handleMcpCall(name, args, callback);
+		const results = [];
+		const next = () => {
+			const op = args.operations[results.length];
+			if (!op) return callback(null, results);
+			dispatch(op.tool, op.params, (error, result) => {
+				results.push({tool:op.tool, error, result});
+				setImmediate(next);
+			});
+		};
+		return next();
+	}
+	CommandQueue.enqueue(done => {
+		ToolDispatcher.handleMcpCall(name, args, (err, result) => {
+			try { callback(err, result); } finally { done(); }
+		});
+	}).catch(error => callback(String(error), null, 429));
+}
+
 export class McpRouter {
 	public static handleRequest(req: any, res: any) {
 		const url = req.url;
@@ -24,6 +46,7 @@ export class McpRouter {
 		if (url === "/health") {
 			const health = {
 				active: HttpServer.config.active,
+				bridgeVersion: require("../../package.json").version,
 				port: HttpServer.config.port,
 				projectPath: (typeof Editor !== "undefined" && Editor.Project && Editor.Project.path) || null,
 				engineVersion: (typeof Editor !== "undefined" && Editor.App && Editor.App.version) || null,
@@ -79,7 +102,10 @@ export class McpRouter {
 
 		if (url === "/call-tool") {
 			try {
-				const { name, arguments: args } = JSON.parse(body || "{}");
+				const { name, arguments: args = {} } = JSON.parse(body || "{}");
+				if (!args || typeof args !== "object" || Array.isArray(args)) {
+					return res.end(JSON.stringify({isError:true,content:[{type:"text",text:"INVALID_PARAMS: arguments"}]}));
+				}
 				// 预览指令（含嵌套调用）只允许本机 CLI / stdio 代理提交。
 				if (usesPreview(name, args) &&
 					(req.headers.origin || !["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress))) {
@@ -96,8 +122,7 @@ export class McpRouter {
 				}
 				Logger.mcp(`REQ -> [${name}] (队列长度: ${CommandQueue.getLength()}) 参数: ${argsPreview}`);
 
-				CommandQueue.enqueue((done) => {
-					ToolDispatcher.handleMcpCall(name, args, (err: any, result: any) => {
+				dispatch(name, args, (err: any, result: any, status = 200) => {
 						const response = {
 							isError: !!err,
 							content: [
@@ -113,6 +138,8 @@ export class McpRouter {
 						};
 						if (err) {
 							Logger.error(`RES <- [${name}] 失败: ${err}`);
+						} else if (usesPreview(name, args)) {
+							Logger.success(`RES <- [${name}] 预览请求完成`);
 						} else {
 							let preview = "";
 							if (typeof result === "string") {
@@ -126,13 +153,8 @@ export class McpRouter {
 							}
 							Logger.success(`RES <- [${name}] 成功 : ${preview.replace(/creator-agent=[\d.]+[a-f0-9]+/g, "creator-agent=[redacted]")}`);
 						}
-						res.writeHead(200);
+						res.writeHead(status);
 						res.end(JSON.stringify(response));
-						done();
-					});
-				}).catch((rejectReason: any) => {
-					res.writeHead(429);
-					res.end(JSON.stringify({ error: String(rejectReason) }));
 				});
 			} catch (e: any) {
 				if (e instanceof SyntaxError) {

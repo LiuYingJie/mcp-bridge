@@ -2,13 +2,22 @@
 
 ## 按需发现与 Web 预览
 
-默认保留全量工具。给 `node dist/mcp-proxy.js` 追加 `--compact`（若指定端口，放在端口后），或设置 `MCP_BRIDGE_COMPACT=1` 后重连。精简模式只向客户端展示两个入口，底层共用完整工具表。
+1.3.0 起默认精简，stdio 初始仅展示两个入口。既有客户端如需直接按工具名调用，请加 `--full` 或设置 `MCP_BRIDGE_COMPACT=0` 后重连。HTTP 和 CLI 继续使用完整注册表。用 /health 的 bridgeVersion 核对实际运行版本。
 
 1. `creator_discover({})` 列领域，传 `{"domain":"runtime"}` 列工具，传 `{"tool":"runtime_pair"}` 查完整参数和约束。
 2. 用当前工程的实际预览地址调用 `creator_call({"tool":"runtime_pair","arguments":{"url":"http://localhost:7456/"}})`。在本机打开返回的 open 链接。链接含配对凭据，请勿分享。
 3. 调用 `runtime_status`，确认 connected 及 capabilities 后使用 `runtime_tree`、`runtime_inspect`、`runtime_click`。点击只确认派发触摸，须查结果。完成后调用 `runtime_disconnect`。精简模式都通过 creator_call 转发。
 
-仅支持含预览桥 v1 的本机 Web 预览。连接失败报 PREVIEW_UNAVAILABLE，已连接但缺功能报 UNSUPPORTED_CAPABILITY。页面刷新约 5 秒后重新查树。其他引擎仍可用编辑器工具。扩展改动后执行 `npm run build` 并重载，关闭精简模式只需移除上述参数或环境变量并重连。
+仅支持含预览桥 v1 的本机 Web 预览。连接失败报 PREVIEW_UNAVAILABLE，已连接但缺功能报 UNSUPPORTED_CAPABILITY。页面刷新约 5 秒后重新查树。其他引擎仍可用编辑器工具。扩展改动后执行 `npm run build` 并重载。
+
+### 运行时工具
+
+以下名称都带 `runtime_` 前缀。预览页面独占一个请求通道，并发占用时返回 PREVIEW_BUSY。status、disconnect 和编辑器查询可独立执行。原生弹窗可能暂停 JS，stale 只说明心跳中断。操作超时先检查状态，避免重复点击。
+
+- find 按 name、text、component、path、active、interactable、id 精确组合查询。wait 用相同过滤条件，condition 为 exists 或 missing，timeoutMs 范围 500 到 30000。inspect_batch 按 ids 顺序读取至多 100 个节点。
+- screenshot 截取游戏画布，不含 DOM。stdio 直接调用返回 MCP PNG image，HTTP 返回含 data 的 JSON。console 记录最近 200 条，after 按序号过滤。避免在报告中泄露凭据。
+- hit_test 预测节点中心的触摸接收顺序，uncertain 表示存在无法模拟的自定义监听。drag 传 id 加 toId 或 x、y。touch 的 phase 支持 start、move、end、cancel、longpress。坐标为引擎设计坐标，左下为原点，截图像素不可直接代入。
+- diff 首次建立一份基线，后续同根调用比较后替换，最多返回 100 项变化。更换根或 reset 会重建。建议指定 UI 子树避免动画干扰。
 
 这是一个为 Cocos Creator 设计的 MCP (Model Context Protocol) 桥接插件，用于连接外部 AI 工具与 Cocos Creator 编辑器，实现对场景、节点等资源的自动化操作。
 
