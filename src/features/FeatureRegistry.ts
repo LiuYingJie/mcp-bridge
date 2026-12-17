@@ -1,4 +1,5 @@
 import { ExcelFeature } from "./excel/ExcelFeature";
+import { RuntimeFeature } from "./RuntimeFeature";
 
 export interface FeatureToolDefinition {
 	name: string;
@@ -21,7 +22,7 @@ interface LocalFeature {
  * 参数，其准确类型由 get_local_feature_tools 返回的 inputSchema 决定。
  */
 export class FeatureRegistry {
-	private static readonly features: LocalFeature[] = [ExcelFeature];
+	private static readonly features: LocalFeature[] = [ExcelFeature, RuntimeFeature];
 
 	/** 返回可直接暴露给 MCP 客户端的本地工具定义。 */
 	static getTools(): FeatureToolDefinition[] {

@@ -1,5 +1,15 @@
 # MCP Bridge 插件
 
+## 按需发现与 Web 预览
+
+默认保留全量工具。给 `node dist/mcp-proxy.js` 追加 `--compact`（若指定端口，放在端口后），或设置 `MCP_BRIDGE_COMPACT=1` 后重连。精简模式只向客户端展示两个入口，底层共用完整工具表。
+
+1. `creator_discover({})` 列领域，传 `{"domain":"runtime"}` 列工具，传 `{"tool":"runtime_pair"}` 查完整参数和约束。
+2. 用当前工程的实际预览地址调用 `creator_call({"tool":"runtime_pair","arguments":{"url":"http://localhost:7456/"}})`。在本机打开返回的 open 链接。链接含配对凭据，请勿分享。
+3. 调用 `runtime_status`，确认 connected 及 capabilities 后使用 `runtime_tree`、`runtime_inspect`、`runtime_click`。点击只确认派发触摸，须查结果。完成后调用 `runtime_disconnect`。精简模式都通过 creator_call 转发。
+
+仅支持含预览桥 v1 的本机 Web 预览。连接失败报 PREVIEW_UNAVAILABLE，已连接但缺功能报 UNSUPPORTED_CAPABILITY。页面刷新约 5 秒后重新查树。其他引擎仍可用编辑器工具。扩展改动后执行 `npm run build` 并重载，关闭精简模式只需移除上述参数或环境变量并重连。
+
 这是一个为 Cocos Creator 设计的 MCP (Model Context Protocol) 桥接插件，用于连接外部 AI 工具与 Cocos Creator 编辑器，实现对场景、节点等资源的自动化操作。
 
 ## 适用版本

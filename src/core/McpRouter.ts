@@ -4,12 +4,21 @@ import { getToolsList } from "../tools/ToolRegistry";
 import { ToolDispatcher } from "../tools/ToolDispatcher";
 import { McpWrappers } from "./McpWrappers";
 import { HttpServer } from "./HttpServer";
+import { pollPreview } from "../features/RuntimeFeature";
 
 declare const Editor: any;
+
+function usesPreview(name, args): boolean {
+	if (typeof name === "string" && name.startsWith("runtime_")) return true;
+	if (name === "call_local_feature") return args?.feature === "runtime";
+	return name === "batch_execute" && Array.isArray(args?.operations) &&
+		args.operations.some(op => usesPreview(op?.tool, op?.params));
+}
 
 export class McpRouter {
 	public static handleRequest(req: any, res: any) {
 		const url = req.url;
+		if (url === "/runtime-poll") return pollPreview(req, res);
 		const body = req.bodyString; // 附加在请求上的 body 字符串
 
 		if (url === "/health") {
@@ -71,6 +80,12 @@ export class McpRouter {
 		if (url === "/call-tool") {
 			try {
 				const { name, arguments: args } = JSON.parse(body || "{}");
+				// 预览指令（含嵌套调用）只允许本机 CLI / stdio 代理提交。
+				if (usesPreview(name, args) &&
+					(req.headers.origin || !["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress))) {
+					res.writeHead(403);
+					return res.end(JSON.stringify({isError:true, content:[{type:"text", text:"LOCAL_ONLY"}]}));
+				}
 				let argsPreview = "";
 				if (args) {
 					try {
@@ -109,7 +124,7 @@ export class McpRouter {
 									preview = "Object (Circular/Unserializable)";
 								}
 							}
-							Logger.success(`RES <- [${name}] 成功 : ${preview}`);
+							Logger.success(`RES <- [${name}] 成功 : ${preview.replace(/creator-agent=[\d.]+[a-f0-9]+/g, "creator-agent=[redacted]")}`);
 						}
 						res.writeHead(200);
 						res.end(JSON.stringify(response));

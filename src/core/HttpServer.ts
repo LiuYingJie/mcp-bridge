@@ -1,5 +1,6 @@
 import * as http from "http";
 import { Logger } from "./Logger";
+import { resetPreview } from "../features/RuntimeFeature";
 
 export class HttpServer {
 	private static mcpServer: http.Server | null = null;
@@ -77,6 +78,7 @@ export class HttpServer {
 		let body = "";
 		let aborted = false;
 
+		req.setEncoding("utf8");
 		req.on("data", (chunk) => {
 			body += chunk;
 			if (body.length > MAX_BODY_SIZE) {
@@ -100,6 +102,7 @@ export class HttpServer {
 	 * 关闭 HTTP 服务器
 	 */
 	public static stop() {
+		resetPreview();
 		if (HttpServer.mcpServer) {
 			HttpServer.mcpServer.close();
 			HttpServer.mcpServer = null;

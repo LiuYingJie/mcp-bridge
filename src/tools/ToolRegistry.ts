@@ -765,7 +765,7 @@ export const getToolsList = () => {
 		},
 		{
 			name: "call_local_feature",
-			description: "调用 bridge 内聚 feature 的工具。feature 为功能名（当前 excel），tool 为 get_local_feature_tools 返回的工具名；arguments 为该工具 inputSchema 规定的参数对象。此入口用于客户端未自动刷新工具清单时继续使用新功能。",
+			description: "调用本地模块工具。用 get_local_feature_tools 查询 feature、tool 和 arguments 的结构，支持 excel 和 runtime。",
 			inputSchema: {
 				type: "object",
 				properties: {

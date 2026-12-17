@@ -6,6 +6,9 @@
 import * as fs from "fs";
 import * as http from "http";
 import * as path from "path";
+import {createInterface} from "readline";
+import {compactTools, discover} from "./tools/Discovery";
+const compact = process.argv.includes("--compact") || process.env.MCP_BRIDGE_COMPACT === "1";
 
 /**
  * 发送调试日志到标准的错误输出流水
@@ -71,17 +74,13 @@ const COCOS_PORT = resolveCocosPort();
 debugLog(`连接 Cocos 桥端口: ${COCOS_PORT}`);
 
 // 监听标准输入以获取 MCP 请求
-process.stdin.on("data", (data: Buffer) => {
-    const lines = data.toString().split("\n");
-    lines.forEach((line) => {
-        if (!line.trim()) return;
-        try {
-            const request = JSON.parse(line);
-            handleRequest(request);
-        } catch (e) {
-            // 忽略非 JSON 输入
-        }
-    });
+createInterface({input:process.stdin, crlfDelay:Infinity}).on("line", line => {
+    if (!line.trim()) return;
+    try {
+        handleRequest(JSON.parse(line));
+    } catch {
+        sendError(null, -32700, "JSON 解析失败");
+    }
 });
 
 /**
@@ -107,12 +106,20 @@ function handleRequest(req: any) {
 
     // 获取工具列表
     if (method === "tools/list") {
+        if (compact) return sendToAI({jsonrpc:"2.0", id, result:{tools:compactTools}});
         forwardToCocos("/list-tools", null, id, "GET");
         return;
     }
 
     // 执行具体工具
     if (method === "tools/call") {
+        if (!params || typeof params.name !== "string") return sendError(id, -32602, "缺少工具名");
+        if (compact) {
+            const args = params.arguments || {};
+            if (params.name === "creator_discover") return forwardToCocos("/list-tools", null, id, "GET", args);
+            if (params.name !== "creator_call" || typeof args.tool !== "string") return sendError(id, -32602, "请指定 creator_call 的 tool");
+            return forwardToCocos("/call-tool", {name:args.tool, arguments:args.arguments || {}}, id, "POST");
+        }
         forwardToCocos(
             "/call-tool",
             {
@@ -136,7 +143,7 @@ function handleRequest(req: any) {
  * @param {string|number} id RPC 请求标识符
  * @param {string} method HTTP 方法 (默认 POST)
  */
-function forwardToCocos(path: string, payload: any, id: string | number | undefined, method = "POST") {
+function forwardToCocos(path: string, payload: any, id: string | number | undefined, method = "POST", query?: any) {
     const postData = payload ? JSON.stringify(payload) : "";
 
     const options: http.RequestOptions = {
@@ -153,6 +160,7 @@ function forwardToCocos(path: string, payload: any, id: string | number | undefi
 
     const request = http.request(options, (res) => {
         let resData = "";
+        res.setEncoding("utf8");
         res.on("data", (d) => (resData += d));
         res.on("end", () => {
             try {
@@ -163,7 +171,7 @@ function forwardToCocos(path: string, payload: any, id: string | number | undefi
                     debugLog(`致命错误: Cocos 未返回工具列表。接收内容: ${resData}`);
                     sendError(id, -32603, "Cocos 响应无效：缺少 tools 数组");
                 } else {
-                    sendToAI({ jsonrpc: "2.0", id: id, result: cocosRes });
+                    sendToAI({ jsonrpc: "2.0", id, result: query ? discover(cocosRes.tools, query) : cocosRes });
                 }
             } catch (e) {
                 debugLog(`JSON 解析错误。Cocos 发送内容: ${resData}`);
